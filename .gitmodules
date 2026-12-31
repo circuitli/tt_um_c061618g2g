@@ -1,0 +1,3 @@
+[submodule "deps/c061618g2g"]
+	path = deps/c061618g2g
+	url = https://github.com/circuitli/c061618g2g
