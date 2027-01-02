@@ -57,6 +57,8 @@ jobs:
           [[ "$PDK_NAME" =~ ^(ihp-sg13g2|ihp-sg13cmos5l|gf180mcuD)$ ]] || { echo "::error::pdk.name is not a supported PDK"; exit 1; }
           echo "PDK_SHA=$PDK_SHA" >> $GITHUB_OUTPUT
           echo "PDK_NAME=$PDK_NAME" >> $GITHUB_OUTPUT
+          echo "PDK_ROOT=${{ github.workspace }}/pdk" >> "$GITHUB_ENV"
+          echo "PDK=$(tr -d '[:space:]' < pdk.name)" >> "$GITHUB_ENV"
 
       - name: Verify PDK pin against shuttle template (pre-fetch gate)
         env:
@@ -71,20 +73,13 @@ jobs:
             echo "::error::unexpected action ref '$ACTION_REF' in gds.yaml"; exit 1;
           }
           echo "ACTION_REF='${ACTION_REF}'"
-          SUFFIX="$ACTION_REF"
-          while [[ "$SUFFIX" =~ ^tt && ! "$SUFFIX" =~ ^tt(ihp|gf|sky|tgl|ihp18) ]]; do
-            SUFFIX="${SUFFIX#tt}"
-          done
-          [[ "$SUFFIX" != "$ACTION_REF" ]] || {
-            echo "::error::Ref '${ACTION_REF}' does not start with 'tt' — strip failed"; exit 1;
-          }
+          SUFFIX="${ACTION_REF#tt}"
           FAMILY="${SUFFIX%%[0-9]*}"
           VERSION="${SUFFIX#"$FAMILY"}"
           echo "SUFFIX='${SUFFIX}' FAMILY='${FAMILY}' VERSION='${VERSION}'"
-          [[ -n "$FAMILY" && -n "$VERSION" ]] || {
-            echo "::error::Could not split '${ACTION_REF}' into family/version"; exit 1;
+          [[ -n "$FAMILY" && -n "$VERSION" && "$FAMILY" != "$SUFFIX" ]] || {
+            echo "::error::Could not split ref '${ACTION_REF}' into family/version"; exit 1;
           }
-          TEMPLATE="TinyTapeout/tinytapeout-${FAMILY}-${VERSION}"
           case "$FAMILY" in
             ihp) PDK_VENDOR="IHP-Open-PDK" ;;
             gf)  PDK_VENDOR="gf180mcu-pdk" ;;
@@ -130,8 +125,6 @@ jobs:
           # Cache hit: verify the pin, then just export the env vars
           if [ -d pdk ] && [ "$(git -C pdk rev-parse HEAD)" = "$PDK_SHA" ]; then
             echo "✅ PDK cache hit at pinned SHA"
-            echo "PDK_ROOT=${{ github.workspace }}/pdk" >> $GITHUB_ENV
-            echo "PDK=$PDK_NAME" >> $GITHUB_ENV
             exit 0
           fi
           rm -rf pdk pdk_tmp
