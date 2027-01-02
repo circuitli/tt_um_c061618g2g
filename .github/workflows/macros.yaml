@@ -70,9 +70,17 @@ jobs:
           [[ "$ACTION_REF" =~ ^tt[a-z0-9]+$ ]] || {
             echo "::error::unexpected action ref '$ACTION_REF' in gds.yaml"; exit 1;
           }
+          echo "ACTION_REF='${ACTION_REF}'"
           SUFFIX="${ACTION_REF#tt}"
+          [[ "$SUFFIX" != "$ACTION_REF" ]] || {
+            echo "::error::Ref '${ACTION_REF}' does not start with 'tt' — strip failed"; exit 1;
+          }
           FAMILY="${SUFFIX%%[0-9]*}"
           VERSION="${SUFFIX#"$FAMILY"}"
+          echo "SUFFIX='${SUFFIX}' FAMILY='${FAMILY}' VERSION='${VERSION}'"
+          [[ -n "$FAMILY" && -n "$VERSION" ]] || {
+            echo "::error::Could not split '${ACTION_REF}' into family/version"; exit 1;
+          }
           TEMPLATE="TinyTapeout/tinytapeout-${FAMILY}-${VERSION}"
           case "$FAMILY" in
             ihp) PDK_VENDOR="IHP-Open-PDK" ;;
