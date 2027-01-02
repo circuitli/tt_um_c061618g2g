@@ -80,14 +80,18 @@ jobs:
           [[ -n "$FAMILY" && -n "$VERSION" && "$FAMILY" != "$SUFFIX" ]] || {
             echo "::error::Could not split ref '${ACTION_REF}' into family/version"; exit 1;
           }
+
+          TEMPLATE="TinyTapeout/tinytapeout-${FAMILY}-${VERSION}"
+
           case "$FAMILY" in
             ihp) PDK_VENDOR="IHP-Open-PDK" ;;
             gf)  PDK_VENDOR="gf180mcu-pdk" ;;
             *)   echo "::error::unknown action-ref family '$FAMILY'"; exit 1 ;;
           esac
 
+          echo "TEMPLATE='${TEMPLATE}' VENDOR='${PDK_VENDOR}'"
           SHA=$(curl -fsSL "https://api.github.com/repos/${TEMPLATE}/git/trees/HEAD" \
-            | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.path | contains($p)) | .sha' | head -n 1)
+            | jq -r --arg p "$PDK_VENDOR" '.tree | .tree[] | select(.path | contains($p)) | .sha' | head -n 1)
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
             echo "::error::Could not resolve ${PDK_VENDOR} submodule SHA from ${TEMPLATE}"; exit 1;
           }
