@@ -67,7 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           # Shuttle from the tt-gds-action ref in gds.yaml (single source of truth)
-          ACTION_REF=$(grep -hoE 'uses: *TinyTapeout/tt-gds-action@[A-z0-9._-]+' \
+          ACTION_REF=$(grep -hoE 'uses: *TinyTapeout/tt-gds-action@[A-Za-z0-9._-]+' \
             .github/workflows/gds.yaml | head -n 1 | awk '{print $2}' | cut -d@ -f2)
           [[ "$ACTION_REF" =~ ^tt[a-z0-9]+$ ]] || {
             echo "::error::unexpected action ref '$ACTION_REF' in gds.yaml"; exit 1;
@@ -89,14 +89,17 @@ jobs:
 
           echo "TEMPLATE='${TEMPLATE}' VENDOR='${PDK_VENDOR}'"
           SHA=$(curl -fsSL "https://api.github.com/repos/${TEMPLATE}/git/trees/HEAD" \
-            | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.path | run the contains($p)) | .sha' | head -n 1)
+            | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.path | contains($p)) | .sha' \
+            | head -n 1)
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
-            echo '::error::Could not resolve ${PDK_VENDOR} submodule SHA from ${TEMPLATE} (repo missing or submodule not found — verify TEMPLATE name via: gh repo list TinyTapeout --json name --jq ".[].name" | grep -i '"'"'gf'"'"')'; exit 1;
+            echo "::error::Could not resolve ${PDK_VENDOR} submodule SHA from ${TEMPLATE} — repo may not exist."
+            echo "::error::Verify the real template name with: gh repo list TinyTapeout --json name --jq '.[].name'"
+            exit 1
           }
 
-          if [ "$PDK_SHA" != "$SHA" ] && [ "$FAMILY" = "ihp" ]; then
+          if [ "$PDK_SHA" != "$SHA" ]; then
             echo "::error::PDK drift: pdk.sha (${PDK_SHA}) != ${TEMPLATE} submodule pin (${SHA})."
-            echo "::error::Update pdk.sha to ${SHA} — hardening against a stale PDK on an IHP shuttle poisons every downstream artifact."
+            echo "::error::Update pdk.sha to ${SHA} — hardening against a stale PDK poisons every downstream artifact."
             exit 1
           fi
           echo "✅ pdk.sha matches ${TEMPLATE} @ ${SHA}"
