@@ -116,7 +116,8 @@ jobs:
                 break
               fi
             done < <(echo "$GITMODULES" \
-              | awk '/^path/{p=$3} /^url/{u=$3; print p" "u}')
+              | awk '/^[[:space:]]*path[[:space:]]*=/{gsub(/[[:space:]]/,"",$3); p=$3}
+                     /^[[:space:]]*url[[:space:]]*=/{u=$3; sub(/^https:\/\/github.com\//,"",u); print p" "u}')
           fi
 
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
