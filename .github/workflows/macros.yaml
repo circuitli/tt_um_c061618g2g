@@ -83,33 +83,40 @@ jobs:
 
           case "$FAMILY" in
             ihp) TEMPLATE="TinyTapeout/tinytapeout-ihp-${VERSION}"; PDK_VENDOR="IHP-Open-PDK" ;;
-            gf)  TEMPLATE="TinyTapeout/tinytapeout-gf-${VERSION}";  PDK_VENDOR="gf180mcu-pdk" ;;
+            gf)  TEMPLATE="TinyTapeout/tinytapeout-gf-${VERSION}";  PDK_VENDOR="gf180mcu" ;;
             *)   echo "::error::unknown action-ref family '$FAMILY'"; exit 1 ;;
           esac
 
           echo "TEMPLATE='${TEMPLATE}' VENDOR='${PDK_VENDOR}'"
 
-          # Authenticated API call (avoids the 60 req/h unauthenticated limit)
-          TREE_JSON=$(gh api "repos/${TEMPLATE}/git/trees/HEAD" 2>&1) || {
-            echo "::error::API call to ${TEMPLATE} failed: ${TREE_JSON}"; exit 1;
-          }
+          # Walk the template tree (top level, then any submodules) until the
+          # PDK submodule is found. Depth-limited: top level + one level down.
+          SHA=""
+          FRONTIER=$(gh api "repos/${TEMPLATE}/git/trees/HEAD" --jq '.sha')
+          for depth in 0 1; do
+            TREE_JSON=$(gh api "repos/${TEMPLATE}/git/trees/${FRONTIER}")
+            echo "=== depth ${depth} tree ${FRONTIER} ==="
+            echo "$TREE_JSON" | jq -r '.tree[] | "\(.path)\t\(.type)\t\(.sha // "-")"' | head -n 30
 
-          # Dump the tree for the audit trail
-          echo "=== ${TEMPLATE} tree (top level) ==="
-          echo "$TREE_JSON" | jq -r '.tree[] | "\(.path)\t\(.type)\t\(.sha // "-")"' | head -n 30
+            SHA=$(echo "$TREE_JSON" \
+              | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.type=="commit" and (.path | contains($p))) | .sha' \
+              | head -n 1)
+            [ -n "$SHA" ] && break
 
-          # Locate the PDK submodule
-          SHA=$(echo "$TREE_JSON" \
-            | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.path | contains($p)) | .sha' \
-            | head -n 1)
+            # Not found here — queue submodule entries for the next level
+            FRONTIER=$(echo "$TREE_JSON" \
+              | jq -r '.tree[] | select(.type=="commit") | .sha' | tr '\n' ' ')
+            [ -z "$(echo "$FRONTIER" | tr -d ' ')" ] && break
+          done
+
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
-            echo "::error::No ${PDK_VENDOR} submodule found in ${TEMPLATE}."
-            echo "::error::If the GF template pins the PDK differently (e.g. a pdk.sha file instead of a submodule), rework the gf) branch to match that mechanism."
+            echo "::error::No PDK submodule matching '${PDK_VENDOR}' found in ${TEMPLATE} (searched top level + submodules)."
+            echo "::error::Inspect the tree dumps above; if the GF template pins the PDK by another mechanism (file, tt submodule content), rework this gate for GF."
             exit 1
           }
 
           if [ "$PDK_SHA" != "$SHA" ]; then
-            echo "::error::PDK drift: pdk.sha (${PDK_SHA}) != ${TEMPLATE} submodule pin (${SHA})."
+            echo "::error::PDK drift: pdk.sha (${PDK_SHA}) != ${TEMPLATE} PDK submodule pin (${SHA})."
             echo "::error::Update pdk.sha to ${SHA} — hardening against a stale PDK poisons every downstream artifact."
             exit 1
           fi
