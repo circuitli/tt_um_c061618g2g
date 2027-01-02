@@ -367,17 +367,22 @@ jobs:
           ACTION_REF: ${{ steps.actionref.outputs.ref }}
         run: |
           set -euo pipefail
-          # Explicit repo name — never derive it from the ref by regex
-          TEMPLATE="TinyTapeout/tinytapeout-ihp-27a"
-          echo "Template repo: ${TEMPLATE}"
-          SHA=$(gh api "repos/${TEMPLATE}/git/trees/HEAD" \
-            --jq '.tree[] | select(.path=="IHP-Open-PDK") | .sha' || true)
+          SUFFIX="${ACTION_REF#tt}"
+          FAMILY="${SUFFIX%%[0-9]*}"
+          VERSION="${SUFFIX#"$FAMILY"}"
+          TEMPLATE="TinyTapeout/tinytapeout-${FAMILY}-${VERSION}"
+          case "$FAMILY" in
+            ihp) PDK_VENDOR="IHP-Open-PDK" ;;
+            gf)  PDK_VENDOR="gf180mcu-pdk" ;;
+            *)   echo "::error::unknown action-ref family '$FAMILY'"; exit 1 ;;
+          esac
+          SHA=$(curl -fsSL "https://api.github.com/repos/${TEMPLATE}/git/trees/HEAD" \
+            | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.path | contains($p)) | .sha' | head -n 1)
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
-            echo "::error::No 40-char IHP-Open-PDK submodule SHA found in ${TEMPLATE} — resolve it manually."
-            exit 1
+            echo "::error::No submodule SHA for ${PDK_VENDOR} in ${TEMPLATE}"; exit 1;
           }
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "✅ Template pins IHP-Open-PDK @ ${SHA}"
+          echo "✅ ${TEMPLATE} pins ${PDK_VENDOR} @ ${SHA}"
 
       - name: Compare pdk.sha against the template submodule pin
         env:
