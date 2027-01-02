@@ -88,12 +88,23 @@ jobs:
           esac
 
           echo "TEMPLATE='${TEMPLATE}' VENDOR='${PDK_VENDOR}'"
-          SHA=$(curl -fsSL "https://api.github.com/repos/${TEMPLATE}/git/trees/HEAD" \
+
+          # Authenticated API call (avoids the 60 req/h unauthenticated limit)
+          TREE_JSON=$(gh api "repos/${TEMPLATE}/git/trees/HEAD" 2>&1) || {
+            echo "::error::API call to ${TEMPLATE} failed: ${TREE_JSON}"; exit 1;
+          }
+
+          # Dump the tree for the audit trail
+          echo "=== ${TEMPLATE} tree (top level) ==="
+          echo "$TREE_JSON" | jq -r '.tree[] | "\(.path)\t\(.type)\t\(.sha // "-")"' | head -n 30
+
+          # Locate the PDK submodule
+          SHA=$(echo "$TREE_JSON" \
             | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.path | contains($p)) | .sha' \
             | head -n 1)
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
-            echo "::error::Could not resolve ${PDK_VENDOR} submodule SHA from ${TEMPLATE} — repo may not exist."
-            echo "::error::Verify with: git ls-remote --tags https://github.com/TinyTapeout/tt-gds-action | grep ttgf"
+            echo "::error::No ${PDK_VENDOR} submodule found in ${TEMPLATE}."
+            echo "::error::If the GF template pins the PDK differently (e.g. a pdk.sha file instead of a submodule), rework the gf) branch to match that mechanism."
             exit 1
           }
 
