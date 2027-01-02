@@ -91,7 +91,7 @@ jobs:
 
           echo "TEMPLATE='${TEMPLATE}' VENDOR='${PDK_VENDOR}'"
           SHA=$(curl -fsSL "https://api.github.com/repos/${TEMPLATE}/git/trees/HEAD" \
-            | jq -r --arg p "$PDK_VENDOR" '.tree | .tree[] | select(.path | contains($p)) | .sha' | head -n 1)
+            | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.path | contains($p)) | .sha' | head -n 1)
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
             echo "::error::Could not resolve ${PDK_VENDOR} submodule SHA from ${TEMPLATE}"; exit 1;
           }
