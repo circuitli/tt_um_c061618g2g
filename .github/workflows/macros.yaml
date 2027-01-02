@@ -58,6 +58,41 @@ jobs:
           echo "PDK_SHA=$PDK_SHA" >> $GITHUB_OUTPUT
           echo "PDK_NAME=$PDK_NAME" >> $GITHUB_OUTPUT
 
+      - name: Verify PDK pin against shuttle template (pre-fetch gate)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PDK_SHA: ${{ steps.pdk.outputs.PDK_SHA }}
+        run: |
+          set -euo pipefail
+          # Shuttle from the tt-gds-action ref in gds.yaml (single source of truth)
+          ACTION_REF=$(grep -hoE 'TinyTapeout/tt-gds-action@[A-Za-z0-9._-]+' \
+            .github/workflows/gds.yaml | head -n 1 | cut -d@ -f2)
+          [[ "$ACTION_REF" =~ ^tt[a-z0-9]+$ ]] || {
+            echo "::error::unexpected action ref '$ACTION_REF' in gds.yaml"; exit 1;
+          }
+          SUFFIX="${ACTION_REF#tt}"
+          FAMILY="${SUFFIX%%[0-9]*}"
+          VERSION="${SUFFIX#"$FAMILY"}"
+          TEMPLATE="TinyTapeout/tinytapeout-${FAMILY}-${VERSION}"
+          case "$FAMILY" in
+            ihp) PDK_VENDOR="IHP-Open-PDK" ;;
+            gf)  PDK_VENDOR="gf180mcu-pdk" ;;
+            *)   echo "::error::unknown action-ref family '$FAMILY'"; exit 1 ;;
+          esac
+
+          SHA=$(curl -fsSL "https://api.github.com/repos/${TEMPLATE}/git/trees/HEAD" \
+            | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.path | contains($p)) | .sha' | head -n 1)
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::Could not resolve ${PDK_VENDOR} submodule SHA from ${TEMPLATE}"; exit 1;
+          }
+
+          if [ "$PDK_SHA" != "$SHA" ]; then
+            echo "::error::PDK drift: pdk.sha (${PDK_SHA}) != ${TEMPLATE} submodule pin (${SHA})."
+            echo "::error::Update pdk.sha to ${SHA} — hardening against a stale PDK poisons every downstream artifact."
+            exit 1
+          fi
+          echo "✅ pdk.sha matches ${TEMPLATE} @ ${SHA}"
+
        # Step 3: Query the workspace filesystem to verify if the Makefile exists
       - name: Check for Makefile presence
         id: check_makefile
