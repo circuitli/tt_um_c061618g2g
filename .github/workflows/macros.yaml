@@ -89,8 +89,7 @@ jobs:
 
           echo "TEMPLATE='${TEMPLATE}' VENDOR='${PDK_VENDOR}'"
 
-          SHA=""
-          # Level 0: top-level tree
+          # Top-level tree: look for a direct PDK submodule first
           TREE_JSON=$(gh api "repos/${TEMPLATE}/git/trees/HEAD")
           echo "=== ${TEMPLATE} top level ==="
           echo "$TREE_JSON" | jq -r '.tree[] | "\(.path)\t\(.type)\t\(.sha // "-")"' | head -n 30
@@ -98,22 +97,31 @@ jobs:
             | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.type=="commit" and (.path | contains($p))) | .sha' \
             | head -n 1)
 
-          # Level 1: walk each top-level submodule individually
+          # No direct hit: read .gitmodules, walk each submodule's OWN repo
           if [ -z "$SHA" ]; then
-            for SUB in $(echo "$TREE_JSON" | jq -r '.tree[] | select(.type=="commit") | .sha'); do
-              echo "=== descending into submodule tree ${SUB} ==="
-              SUB_JSON=$(gh api "repos/${TEMPLATE}/git/trees/${SUB}") || continue
-              echo "$SUB_JSON" | jq -r '.tree[] | "\(.path)\t\(.type)\t\(.sha // "-")"' | head -n 30
-              SHA=$(echo "$SUB_JSON" \
+            GITMODULES=$(gh api "repos/${TEMPLATE}/contents/.gitmodules" --jq '.content' | base64 -d)
+            echo "=== .gitmodules ==="
+            echo "$GITMODULES"
+
+            # path<TAB-or-space>url pairs; gh api needs owner/repo form
+            while read -r SUB_PATH SUB_REPO; do
+              [ -n "$SUB_REPO" ] || continue
+              echo "=== descending into submodule ${SUB_PATH} (${SUB_REPO}) ==="
+              SUB_SHA=$(gh api "repos/${SUB_REPO}/git/trees/HEAD" 2>/dev/null \
                 | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.type=="commit" and (.path | contains($p))) | .sha' \
-                | head -n 1)
-              [ -n "$SHA" ] && break
-            done
+                | head -n 1) || SUB_SHA=""
+              if [ -n "$SUB_SHA" ]; then
+                echo "✅ Found PDK submodule in ${SUB_REPO} @ ${SUB_SHA}"
+                SHA="$SUB_SHA"
+                break
+              fi
+            done < <(echo "$GITMODULES" \
+              | awk '/^path/{p=\$3} /^url/{u=\$3; print p" "u}')
           fi
 
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
-            echo "::error::No PDK submodule matching '${PDK_VENDOR}' found in ${TEMPLATE} (top level + one submodule level searched)."
-            echo "::error::Inspect the tree dumps above; if the GF template pins the PDK by another mechanism, rework this gate for GF."
+            echo "::error::No PDK submodule matching '${PDK_VENDOR}' found in ${TEMPLATE} or its submodules."
+            echo "::error::Inspect the .gitmodules dump above; if the GF template pins the PDK by another mechanism, rework this gate for GF."
             exit 1
           }
 
