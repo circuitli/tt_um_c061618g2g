@@ -83,7 +83,7 @@ jobs:
 
           case "$FAMILY" in
             ihp) TEMPLATE="TinyTapeout/tinytapeout-ihp-${VERSION}"; PDK_VENDOR="IHP-Open-PDK" ;;
-            gf)  TEMPLATE="TinyTapeout/tinytapeout-gf180-${VERSION}"; PDK_VENDOR="gf180mcu-pdk" ;;
+            gf)  TEMPLATE="TinyTapeout/tinytapeout-gf-${VERSION}";  PDK_VENDOR="gf180mcu-pdk" ;;
             *)   echo "::error::unknown action-ref family '$FAMILY'"; exit 1 ;;
           esac
 
@@ -93,7 +93,7 @@ jobs:
             | head -n 1)
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
             echo "::error::Could not resolve ${PDK_VENDOR} submodule SHA from ${TEMPLATE} — repo may not exist."
-            echo "::error::Verify the real template name with: gh repo list TinyTapeout --json name --jq '.[].name'"
+            echo "::error::Verify with: git ls-remote --tags https://github.com/TinyTapeout/tt-gds-action | grep ttgf"
             exit 1
           }
 
