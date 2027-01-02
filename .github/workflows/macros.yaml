@@ -89,29 +89,31 @@ jobs:
 
           echo "TEMPLATE='${TEMPLATE}' VENDOR='${PDK_VENDOR}'"
 
-          # Walk the template tree (top level, then any submodules) until the
-          # PDK submodule is found. Depth-limited: top level + one level down.
           SHA=""
-          FRONTIER=$(gh api "repos/${TEMPLATE}/git/trees/HEAD" --jq '.sha')
-          for depth in 0 1; do
-            TREE_JSON=$(gh api "repos/${TEMPLATE}/git/trees/${FRONTIER}")
-            echo "=== depth ${depth} tree ${FRONTIER} ==="
-            echo "$TREE_JSON" | jq -r '.tree[] | "\(.path)\t\(.type)\t\(.sha // "-")"' | head -n 30
+          # Level 0: top-level tree
+          TREE_JSON=$(gh api "repos/${TEMPLATE}/git/trees/HEAD")
+          echo "=== ${TEMPLATE} top level ==="
+          echo "$TREE_JSON" | jq -r '.tree[] | "\(.path)\t\(.type)\t\(.sha // "-")"' | head -n 30
+          SHA=$(echo "$TREE_JSON" \
+            | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.type=="commit" and (.path | contains($p))) | .sha' \
+            | head -n 1)
 
-            SHA=$(echo "$TREE_JSON" \
-              | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.type=="commit" and (.path | contains($p))) | .sha' \
-              | head -n 1)
-            [ -n "$SHA" ] && break
-
-            # Not found here — queue submodule entries for the next level
-            FRONTIER=$(echo "$TREE_JSON" \
-              | jq -r '.tree[] | select(.type=="commit") | .sha' | tr '\n' ' ')
-            [ -z "$(echo "$FRONTIER" | tr -d ' ')" ] && break
-          done
+          # Level 1: walk each top-level submodule individually
+          if [ -z "$SHA" ]; then
+            for SUB in $(echo "$TREE_JSON" | jq -r '.tree[] | select(.type=="commit") | .sha'); do
+              echo "=== descending into submodule tree ${SUB} ==="
+              SUB_JSON=$(gh api "repos/${TEMPLATE}/git/trees/${SUB}") || continue
+              echo "$SUB_JSON" | jq -r '.tree[] | "\(.path)\t\(.type)\t\(.sha // "-")"' | head -n 30
+              SHA=$(echo "$SUB_JSON" \
+                | jq -r --arg p "$PDK_VENDOR" '.tree[] | select(.type=="commit" and (.path | contains($p))) | .sha' \
+                | head -n 1)
+              [ -n "$SHA" ] && break
+            done
+          fi
 
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
-            echo "::error::No PDK submodule matching '${PDK_VENDOR}' found in ${TEMPLATE} (searched top level + submodules)."
-            echo "::error::Inspect the tree dumps above; if the GF template pins the PDK by another mechanism (file, tt submodule content), rework this gate for GF."
+            echo "::error::No PDK submodule matching '${PDK_VENDOR}' found in ${TEMPLATE} (top level + one submodule level searched)."
+            echo "::error::Inspect the tree dumps above; if the GF template pins the PDK by another mechanism, rework this gate for GF."
             exit 1
           }
 
