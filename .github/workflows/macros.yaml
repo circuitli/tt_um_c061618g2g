@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Match the LibreLane bundled inside tt-gds-action@ttttgf26c.
+  # Match the LibreLane bundled inside tt-gds-action@ttgf26c.
   LIBRELANE_VERSION: "3.1.0"
 
 jobs:
@@ -65,13 +65,16 @@ jobs:
         run: |
           set -euo pipefail
           # Shuttle from the tt-gds-action ref in gds.yaml (single source of truth)
-          ACTION_REF=$(grep -hoE 'TinyTapeout/tt-gds-action@[A-Za-z0-9._-]+' \
-            .github/workflows/gds.yaml | head -n 1 | cut -d@ -f2)
+          ACTION_REF=$(grep -hoE 'uses: *TinyTapeout/tt-gds-action@[A-Za-z0-9._-]+' \
+            .github/workflows/gds.yaml | head -n 1 | awk '{print $2}' | cut -d@ -f2)
           [[ "$ACTION_REF" =~ ^tt[a-z0-9]+$ ]] || {
             echo "::error::unexpected action ref '$ACTION_REF' in gds.yaml"; exit 1;
           }
           echo "ACTION_REF='${ACTION_REF}'"
-          SUFFIX="${ACTION_REF#tt}"
+          SUFFIX="$ACTION_REF"
+          while [[ "$SUFFIX" =~ ^tt && ! "$SUFFIX" =~ ^tt(ihp|gf|sky|tgl|ihp18) ]]; do
+            SUFFIX="${SUFFIX#tt}"
+          done
           [[ "$SUFFIX" != "$ACTION_REF" ]] || {
             echo "::error::Ref '${ACTION_REF}' does not start with 'tt' — strip failed"; exit 1;
           }
